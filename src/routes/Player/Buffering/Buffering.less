@@ -1,0 +1,59 @@
+
+.buffering {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    .logo {
+        position: absolute;
+        display: block;
+        max-width: 15rem;
+        max-height: 15rem;
+        width: auto;
+        height: auto;
+        animation: pulse 2s infinite;
+        transition: clip-path 0.1s ease-in-out;
+
+        &.background {
+            opacity: 0.2 !important;
+        }
+    }
+
+    &.with-statistics .logo {
+        max-height: ~"min(15rem, 45%)";
+    }
+
+    .statistics {
+        position: absolute;
+        top: calc(50% + ~"min(8.5rem, 23% + 0.5rem)");
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.25rem 1.5rem;
+        max-width: 100%;
+        padding: 0 1rem;
+        font-size: 0.9rem;
+        color: var(--player-foreground-color);
+        opacity: 0.8;
+        text-shadow: 0 0 0.5rem rgba(0, 0, 0, 0.8);
+
+        .stat {
+            white-space: nowrap;
+        }
+    }
+}
+
+@keyframes pulse {
+    0% {
+        opacity: 0.4;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.05);
+    }
+    100% {
+        opacity: 0.4;
+        transform: scale(1);
+    }
+}
