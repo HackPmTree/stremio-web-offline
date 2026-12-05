@@ -1,8 +1,16 @@
 // Copyright (C) 2017-2026 Smart code 203358507
 
-export type LocalLibraryStatus = 'downloading' | 'completed' | 'error';
+export type LocalLibraryStatus = 'queued' | 'downloading' | 'paused' | 'completed' | 'error';
 
 export type LocalLibraryStorageType = 'opfs' | 'idb';
+
+export type LocalSubtitleTrack = {
+    id: string,
+    lang: string,
+    label: string,
+    content: string,
+    format: 'srt' | 'vtt',
+};
 
 export type LocalLibraryItem = {
     id: string,
@@ -25,6 +33,10 @@ export type LocalLibraryItem = {
     progress: number,
     error: string | null,
     storageType: LocalLibraryStorageType,
+    subtitles?: LocalSubtitleTrack[],
+    lastPositionSec?: number,
+    durationSec?: number,
+    watched?: boolean,
     createdAt: number,
     updatedAt: number,
 };

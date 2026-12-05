@@ -115,11 +115,45 @@
 
     .storage-bar {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
+        gap: 0.75rem;
         padding: 0.75rem 0;
         font-size: 0.875rem;
         color: var(--secondary-foreground-color);
+
+        .storage-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .limit-select {
+            height: 2rem;
+            padding: 0 0.625rem;
+            border-radius: 0.375rem;
+            border: 1px solid var(--overlay-color);
+            background-color: var(--surface-background-color);
+            color: var(--primary-foreground-color);
+            font-size: 0.8125rem;
+        }
+
+        .clear-watched-btn {
+            height: 2rem;
+            padding: 0 0.75rem;
+            border-radius: 1rem;
+            background-color: var(--surface-background-color);
+            color: var(--primary-foreground-color);
+            font-size: 0.8125rem;
+            font-weight: 600;
+
+            &:hover {
+                background-color: var(--action-background-color);
+                color: var(--action-foreground-color);
+            }
+        }
     }
 
     .items-list {
@@ -203,6 +237,18 @@
 
                 &.downloading {
                     background-color: var(--secondary-accent-color);
+                    color: var(--primary-foreground-color);
+                }
+
+                &.paused,
+                &.queued {
+                    background-color: var(--overlay-color);
+                    color: var(--primary-foreground-color);
+                }
+
+                &.watched {
+                    background-color: var(--surface-background-color);
+                    border: 1px solid var(--primary-accent-color);
                     color: var(--primary-foreground-color);
                 }
 

@@ -192,8 +192,16 @@ module.exports = (env, argv) => ({
         host: '0.0.0.0',
         static: false,
         hot: false,
-        server: 'https',
-        liveReload: false
+        server: 'http',
+        liveReload: false,
+        setupMiddlewares: (middlewares, devServer) => {
+            if (devServer && devServer.app) {
+                const { handleLocalDownloadProxy, handleLocalTorrentStream } = require('./local_download_proxy');
+                devServer.app.get('/local-download-proxy', handleLocalDownloadProxy);
+                devServer.app.get('/local-torrent-stream', handleLocalTorrentStream);
+            }
+            return middlewares;
+        }
     },
     optimization: {
         minimize: true,

@@ -116,6 +116,7 @@ export const writeStreamToStorage = async (
     id: string,
     body: ReadableStream<Uint8Array>,
     mimeType: string,
+    appendOffset: number,
     onBytesWritten: (downloadedBytes: number) => void,
     signal: AbortSignal,
 ): Promise<{ storageType: LocalLibraryStorageType, downloadedBytes: number }> => {
@@ -124,10 +125,14 @@ export const writeStreamToStorage = async (
     if (isOpfsSupported()) {
         const dir = await getOpfsDir();
         const fileHandle = await dir.getFileHandle(id, { create: true });
-        const writable = await fileHandle.createWritable();
-        let downloadedBytes = 0;
+        const keepExistingData = appendOffset > 0;
+        const writable = await fileHandle.createWritable({ keepExistingData });
+        let downloadedBytes = appendOffset;
 
         try {
+            if (keepExistingData) {
+                await writable.seek(appendOffset);
+            }
             while (true) {
                 if (signal.aborted) {
                     throw new DOMException('Aborted', 'AbortError');
@@ -150,22 +155,27 @@ export const writeStreamToStorage = async (
             } catch {
                 // ignore
             }
-            try {
-                await writable.abort();
-            } catch {
-                // ignore
-            }
-            try {
-                await dir.removeEntry(id);
-            } catch {
-                // ignore
+            if ((error as Error)?.name === 'AbortError') {
+                // Flush partial data on pause so resume can continue from downloadedBytes
+                try {
+                    await writable.close();
+                } catch {
+                    // ignore
+                }
+            } else {
+                try {
+                    await writable.abort();
+                } catch {
+                    // ignore
+                }
             }
             throw error;
         }
     }
 
-    const chunks: Uint8Array[] = [];
-    let downloadedBytes = 0;
+    const existingBlob = appendOffset > 0 ? await getBlobFromIdb(id) : null;
+    const chunks: BlobPart[] = existingBlob ? [existingBlob] : [];
+    let downloadedBytes = existingBlob ? existingBlob.size : 0;
 
     try {
         while (true) {
@@ -177,12 +187,12 @@ export const writeStreamToStorage = async (
                 break;
             }
             if (value && value.byteLength > 0) {
-                chunks.push(value);
+                chunks.push(value as unknown as BlobPart);
                 downloadedBytes += value.byteLength;
                 onBytesWritten(downloadedBytes);
             }
         }
-        const blob = new Blob(chunks as unknown as BlobPart[], { type: mimeType || 'video/mp4' });
+        const blob = new Blob(chunks, { type: mimeType || 'video/mp4' });
         await saveBlobToIdb(id, blob);
         return { storageType: 'idb', downloadedBytes };
     } catch (error) {
@@ -190,6 +200,14 @@ export const writeStreamToStorage = async (
             await reader.cancel();
         } catch {
             // ignore
+        }
+        if ((error as Error)?.name === 'AbortError' && chunks.length > 0) {
+            try {
+                const partialBlob = new Blob(chunks, { type: mimeType || 'video/mp4' });
+                await saveBlobToIdb(id, partialBlob);
+            } catch {
+                // ignore
+            }
         }
         throw error;
     }
@@ -242,6 +260,25 @@ export const getPlayableBlobUrl = async (id: string, storageType: LocalLibrarySt
 
     const blob = await getBlobFromIdb(id);
     return blob ? URL.createObjectURL(blob) : null;
+};
+
+export const exportStorageFile = async (
+    id: string,
+    storageType: LocalLibraryStorageType,
+    fileName: string,
+): Promise<boolean> => {
+    const url = await getPlayableBlobUrl(id, storageType);
+    if (!url) return false;
+
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName || 'video.mp4';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return true;
 };
 
 export const deleteStorageFile = async (id: string, storageType: LocalLibraryStorageType): Promise<void> => {

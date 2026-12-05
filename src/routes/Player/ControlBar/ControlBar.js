@@ -51,6 +51,9 @@ const ControlBar = React.forwardRef(({
     onToggleCastDevicesMenu,
     videoScale,
     videoScaleLabel,
+    pipSupported,
+    pipActive,
+    onTogglePip,
     live,
     liveTiming,
     seekable,
@@ -232,6 +235,23 @@ const ControlBar = React.forwardRef(({
                     <Button className={classnames(styles['control-bar-button'], { 'disabled': videoScale === null })} title={videoScaleLabel} tabIndex={-1} onClick={onVideoScaleChanged}>
                         <Icon className={styles['icon']} name={VIDEO_SCALE_ICONS[videoScale || 'contain']} />
                     </Button>
+                    {
+                        pipSupported ?
+                            <Button
+                                className={classnames(styles['control-bar-button'], { 'disabled': !stream })}
+                                title={pipActive ? 'Выйти из режима PiP' : 'Картинка в картинке (PiP)'}
+                                aria-pressed={pipActive}
+                                tabIndex={-1}
+                                onClick={onTogglePip}
+                            >
+                                <svg className={styles['icon']} viewBox={'0 0 24 24'} fill={'none'} stroke={'currentColor'} strokeWidth={'2'} strokeLinecap={'round'} strokeLinejoin={'round'} aria-hidden={'true'}>
+                                    <rect x={'2'} y={'3'} width={'20'} height={'14'} rx={'2'} />
+                                    <rect x={'12'} y={'10'} width={'8'} height={'5'} rx={'1'} fill={'currentColor'} />
+                                </svg>
+                            </Button>
+                            :
+                            null
+                    }
                     <Button className={classnames(styles['control-bar-button'], { 'disabled': !stream })} tabIndex={-1} onMouseDown={onOptionsButtonMouseDown} onClick={onToggleOptionsMenu}>
                         <Icon className={styles['icon']} name={'more-horizontal'} />
                     </Button>
@@ -252,6 +272,9 @@ ControlBar.propTypes = {
     playbackSpeed: PropTypes.number,
     videoScale: PropTypes.string,
     videoScaleLabel: PropTypes.string,
+    pipSupported: PropTypes.bool,
+    pipActive: PropTypes.bool,
+    onTogglePip: PropTypes.func,
     live: PropTypes.bool,
     liveTiming: PropTypes.object,
     seekable: PropTypes.bool,

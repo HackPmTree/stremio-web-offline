@@ -101,8 +101,19 @@ const Stream = ({
         if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) {
             return candidate;
         }
+        if (typeof stream.infoHash === 'string' && stream.infoHash.length > 0) {
+            const params = new URLSearchParams();
+            params.set('infoHash', stream.infoHash);
+            if (typeof stream.fileIdx === 'number') {
+                params.set('fileIdx', String(stream.fileIdx));
+            }
+            if (Array.isArray((stream as { sources?: string[] }).sources) && (stream as { sources?: string[] }).sources!.length > 0) {
+                params.set('sources', (stream as { sources?: string[] }).sources!.join(','));
+            }
+            return `/local-torrent-stream?${params.toString()}`;
+        }
         return null;
-    }, [downloadLink, stream.url, externalPlayer?.streaming]);
+    }, [downloadLink, stream, externalPlayer?.streaming]);
 
     const streamKey = useMemo(() => getStreamKey(stream, preDownloadUrl), [stream, preDownloadUrl]);
 

@@ -408,6 +408,39 @@ const Player = () => {
         streamStateChanged({ playbackSpeed: speed });
     }, [video.setPlaybackSpeed, streamStateChanged]);
 
+    const pipSupported = typeof document !== 'undefined' && Boolean(document.pictureInPictureEnabled);
+    const [pipActive, setPipActive] = React.useState(false);
+
+    const onTogglePip = React.useCallback(async () => {
+        try {
+            if (document.pictureInPictureElement) {
+                await document.exitPictureInPicture();
+                setPipActive(false);
+                return;
+            }
+            const videoEl = video.containerRef.current?.querySelector('video');
+            if (videoEl && typeof videoEl.requestPictureInPicture === 'function') {
+                await videoEl.requestPictureInPicture();
+                setPipActive(true);
+            }
+        } catch (err) {
+            console.error('PiP toggle failed:', err);
+        }
+    }, [video.containerRef]);
+
+    React.useEffect(() => {
+        const container = video.containerRef.current;
+        if (!container) return;
+        const onEnterPip = () => setPipActive(true);
+        const onLeavePip = () => setPipActive(false);
+        container.addEventListener('enterpictureinpicture', onEnterPip, true);
+        container.addEventListener('leavepictureinpicture', onLeavePip, true);
+        return () => {
+            container.removeEventListener('enterpictureinpicture', onEnterPip, true);
+            container.removeEventListener('leavepictureinpicture', onLeavePip, true);
+        };
+    }, [video.containerRef]);
+
     const onVideoScaleChanged = React.useCallback(() => {
         const currentScale = video.state.videoScale || 'contain';
         const currentIndex = VIDEO_SCALES.indexOf(currentScale);
@@ -609,23 +642,37 @@ const Player = () => {
 
         let cancelled = false;
         let objectUrlToRevoke = null;
+        pendingLocalSubtitlesRef.current = [];
 
-        if (player.selected && player.stream?.type === 'Ready' && streamingServer.settings?.type !== 'Loading' && !waitingForTorrentEpisode) {
-            const loadVideoWithStream = (resolvedStream) => {
+        const streamUrl = player.stream?.content?.url;
+        const isLocalLibraryStream = typeof streamUrl === 'string' && streamUrl.startsWith('local-library://');
+
+        if (player.selected && player.stream?.type === 'Ready' && (isLocalLibraryStream || (streamingServer.settings?.type !== 'Loading' && !waitingForTorrentEpisode))) {
+            const loadVideoWithStream = (resolvedStream, overrideStreamingServerUrl, overrideTimeMs) => {
                 if (cancelled) return;
+                const effectiveStreamingServerUrl = overrideStreamingServerUrl !== undefined
+                    ? overrideStreamingServerUrl
+                    : (streamingServer.baseUrl ?
+                        casting ?
+                            streamingServer.baseUrl
+                            :
+                            streamingServer.selected.transportUrl
+                        :
+                        null);
+                const defaultTimeMs = !isEpg && player.libraryItem !== null &&
+                    player.selected.streamRequest !== null &&
+                    player.selected.streamRequest.path !== null &&
+                    player.libraryItem.state.video_id === player.selected.streamRequest.path.id ?
+                    player.libraryItem.state.timeOffset
+                    :
+                    0;
                 video.load({
                     stream: {
                         ...resolvedStream,
                         subtitles: streamSubtitles
                     },
                     autoplay: true,
-                    time: !isEpg && player.libraryItem !== null &&
-                        player.selected.streamRequest !== null &&
-                        player.selected.streamRequest.path !== null &&
-                        player.libraryItem.state.video_id === player.selected.streamRequest.path.id ?
-                        player.libraryItem.state.timeOffset
-                        :
-                        0,
+                    time: overrideTimeMs !== undefined ? overrideTimeMs : defaultTimeMs,
                     forceTranscoding: forceTranscoding || casting,
                     maxAudioChannels: settings.surroundSound ? 32 : 2,
                     audioPassthrough: platform.shell.capabilities.audioPassthrough ? settings.audioPassthrough : undefined,
@@ -634,13 +681,7 @@ const Player = () => {
                     gpuVideoProcessing: settings.gpuVideoProcessing && platform.shell.capabilities.gpuVideoProcessing,
                     videoMode: settings.videoMode,
                     platform: platform.name,
-                    streamingServerURL: streamingServer.baseUrl ?
-                        casting ?
-                            streamingServer.baseUrl
-                            :
-                            streamingServer.selected.transportUrl
-                        :
-                        null,
+                    streamingServerURL: effectiveStreamingServerUrl,
                     seriesInfo: torrentMetadataTimedOut ? null : player.seriesInfo,
                     mediaTitle: player.title,
                 }, {
@@ -649,28 +690,42 @@ const Player = () => {
                 });
             };
 
-            const streamUrl = player.stream.content?.url;
-            if (typeof streamUrl === 'string' && streamUrl.startsWith('local-library://')) {
+            if (isLocalLibraryStream) {
                 const localId = streamUrl.slice('local-library://'.length);
-                localLibraryService.getPlayableUrl(localId)
-                    .then((blobUrl) => {
+                localLibraryService.getPlayableMedia(localId)
+                    .then((media) => {
                         if (cancelled) {
-                            if (blobUrl) URL.revokeObjectURL(blobUrl);
+                            if (media?.url) URL.revokeObjectURL(media.url);
                             return;
                         }
-                        if (!blobUrl) {
-                            setError({ message: 'Local video file not found on device' });
+                        if (!media?.url) {
+                            setError({ message: 'Локальный видеофайл не найден на устройстве' });
                             return;
                         }
-                        objectUrlToRevoke = blobUrl;
+                        objectUrlToRevoke = media.url;
+                        const resumeTimeMs = media.lastPositionSec > 5 ? media.lastPositionSec * 1000 : undefined;
                         loadVideoWithStream({
                             ...player.stream.content,
-                            url: blobUrl,
-                        });
+                            url: media.url,
+                            behaviorHints: {
+                                ...(player.stream.content.behaviorHints || {}),
+                                notWebReady: false,
+                                proxyHeaders: {
+                                    ...(player.stream.content.behaviorHints?.proxyHeaders || {}),
+                                    response: {
+                                        ...(player.stream.content.behaviorHints?.proxyHeaders?.response || {}),
+                                        'content-type': media.mimeType,
+                                    },
+                                },
+                            },
+                        }, null, resumeTimeMs);
+                        if (Array.isArray(media.subtitles) && media.subtitles.length > 0) {
+                            pendingLocalSubtitlesRef.current = media.subtitles;
+                        }
                     })
                     .catch((err) => {
                         if (!cancelled) {
-                            setError({ message: err?.message || 'Failed to load local video' });
+                            setError({ message: err?.message || 'Не удалось загрузить локальное видео' });
                         }
                     });
             } else {
@@ -686,9 +741,51 @@ const Player = () => {
         };
     }, [streamingServer.baseUrl, player.selected, player.stream, streamSubtitles, forceTranscoding, casting, cancelKeyboardSeek, waitingForTorrentEpisode]);
 
+    const pendingLocalSubtitlesRef = React.useRef([]);
+
+    React.useEffect(() => {
+        if (!video.state.loaded || pendingLocalSubtitlesRef.current.length === 0) return;
+        const subs = pendingLocalSubtitlesRef.current;
+        pendingLocalSubtitlesRef.current = [];
+        const encoder = new TextEncoder();
+        for (const sub of subs) {
+            try {
+                const buffer = encoder.encode(sub.content).buffer;
+                video.addLocalSubtitles(`${sub.label}.${sub.format}`, buffer);
+            } catch {
+                // ignore subtitle parse error
+            }
+        }
+    }, [video.state.loaded, video.addLocalSubtitles]);
+
+    const lastLocalProgressSaveRef = React.useRef(0);
+
     React.useEffect(() => {
         !seeking && timeChanged(video.state.time, video.state.duration, video.state.manifest?.name);
-    }, [video.state.time, video.state.duration, video.state.manifest, seeking]);
+
+        const streamUrl = player.stream?.content?.url;
+        if (!seeking && typeof streamUrl === 'string' && streamUrl.startsWith('local-library://') && typeof video.state.time === 'number' && typeof video.state.duration === 'number') {
+            const now = Date.now();
+            if (now - lastLocalProgressSaveRef.current >= 5000) {
+                lastLocalProgressSaveRef.current = now;
+                const localId = streamUrl.slice('local-library://'.length);
+                void localLibraryService.updatePlaybackProgress(localId, video.state.time / 1000, video.state.duration / 1000);
+            }
+        }
+    }, [video.state.time, video.state.duration, video.state.manifest, seeking, player.stream]);
+
+    React.useEffect(() => {
+        if (!pipSupported) return;
+        const onKeyDown = (event) => {
+            const tag = event.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
+            if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'p' || event.key === 'P' || event.key === 'з' || event.key === 'З')) {
+                void onTogglePip();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [pipSupported, onTogglePip]);
 
     React.useEffect(() => {
         if (playingOnExternalDevice.current && video.state.paused === false) {
@@ -1236,6 +1333,9 @@ const Player = () => {
                 seekable={canSeek}
                 buffering={video.state.buffering || !video.state.loaded}
                 onVideoScaleChanged={onVideoScaleChanged}
+                pipSupported={pipSupported}
+                pipActive={pipActive}
+                onTogglePip={onTogglePip}
                 onToggleStatisticsMenu={toggleStatisticsMenu}
                 onToggleSideDrawer={toggleSideDrawer}
                 buttonsMenuOpen={buttonsMenuOpen}

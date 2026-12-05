@@ -84,7 +84,10 @@ const Routes = () => {
             typeof document.startViewTransition === 'function' &&
             !window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ) {
-            document.startViewTransition(() => flushSync(updateViews));
+            const transition = document.startViewTransition(() => flushSync(updateViews));
+            transition.ready.catch(() => undefined);
+            transition.updateCallbackDone.catch(() => undefined);
+            transition.finished.catch(() => undefined);
         } else {
             updateViews();
         }

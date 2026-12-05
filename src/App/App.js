@@ -181,6 +181,66 @@ const App = () => {
         };
     }, [core.transport]);
 
+    React.useEffect(() => {
+        const TORRENTIO_URL = 'https://torrentio.strem.fun/manifest.json';
+        const TORRENTIO_ID = 'com.stremio.torrentio.addon';
+        const STORAGE_KEY = 'stremio_torrentio_auto_installed';
+
+        if (!Array.isArray(profile?.addons)) return;
+        const alreadyInstalled = profile.addons.some(
+            (addon) => addon?.manifest?.id === TORRENTIO_ID || addon?.transportUrl?.includes('torrentio.strem.fun')
+        );
+        if (alreadyInstalled) {
+            try {
+                localStorage.setItem(STORAGE_KEY, '1');
+            } catch {
+                // ignore
+            }
+            return;
+        }
+        try {
+            if (localStorage.getItem(STORAGE_KEY) === '1') return;
+        } catch {
+            // ignore
+        }
+
+        let cancelled = false;
+        const fetchManifest = async () => {
+            try {
+                let res = await fetch(TORRENTIO_URL).catch(() => null);
+                if (!res || !res.ok) {
+                    res = await fetch(`/local-download-proxy?url=${encodeURIComponent(TORRENTIO_URL)}`);
+                }
+                if (!res || !res.ok || cancelled) return;
+                const manifest = await res.json();
+                if (!manifest || !manifest.id || cancelled) return;
+
+                core.transport.dispatch({
+                    action: 'Ctx',
+                    args: {
+                        action: 'InstallAddon',
+                        args: {
+                            transportUrl: TORRENTIO_URL,
+                            manifest,
+                        },
+                    },
+                });
+                try {
+                    localStorage.setItem(STORAGE_KEY, '1');
+                } catch {
+                    // ignore
+                }
+            } catch {
+                // ignore network errors
+            }
+        };
+
+        void fetchManifest();
+        return () => {
+            cancelled = true;
+        };
+    }, [profile?.addons, core.transport]);
+
     return (
         <ServicesProvider services={services}>
             <ToastProvider className={styles['toasts-container']}>
